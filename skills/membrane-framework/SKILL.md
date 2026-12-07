@@ -14,7 +14,7 @@ alwaysApply: false
 - **New component** — before writing a new element, check [packages_list.md](https://membrane-core.hexdocs.pm/packages_list.md) to see if it already exists in an existing plugin; if not, identify subtype (Source/Filter/Sink/Endpoint/Bin), define pads, implement required callbacks (`handle_buffer/4` for filters/sinks, `handle_demand/5` for manual-flow sources)
 - **Generating boilerplate** — use `mix membrane.gen.filter MyApp.MyFilter`, `mix membrane.gen.source`, `mix membrane.gen.sink`, `mix membrane.gen.endpoint`, `mix membrane.gen.bin`, `mix membrane.gen.pipeline` instead of writing component skeletons by hand
 - **Choosing element subtype** — prefer `Filter` for transformations (has sensible defaults for stream_format forwarding); use `Endpoint` only when output is unrelated to input (e.g. a UDP Endpoint); use `Source`/`Sink` for pure producers/consumers
-- **Flow control** — default to `:auto` on all pads; only use `:manual` when you need fine-grained backpressure control; Almost the only use case of `:push` are output pads of Sources/Endpoints that cannot control when they produce data, e.g. UDP Source/Endpoint.
+- **Flow control** — default to `:auto` on input pads and Filters' output pads; only use `:manual` when you need fine-grained backpressure control; output pads of Sources/Endpoints can't be `:auto` and need `:manual` (with `handle_demand/5`) or `:push`. Almost the only use case of `:push` are output pads of Sources/Endpoints that cannot control when they produce data, e.g. UDP Source/Endpoint.
 - **Pipeline topology** — use the ChildrenSpec DSL (`child/2`, `get_child/1`, `via_in/2`, `via_out/2`) (more info: [Membrane.ChildrenSpec](https://membrane-core.hexdocs.pm/Membrane.ChildrenSpec.md))
 - **Static vs dynamic topology** — return `spec:` from `handle_init/2` for static pipelines; return additional `spec:` actions from any callback (e.g. `handle_child_notification/4`) to grow the topology at runtime
 - **Naming children** — use atoms (`:source`) for singletons, tuples (`{:decoder, track_id}`) for multi-instance children of the same type
@@ -73,11 +73,11 @@ Defined on Elements and Bins (not Pipelines) using `def_input_pad/2` (`Membrane.
 
 ```elixir
 def_input_pad :input, accepted_format: _any
-def_output_pad :output, accepted_format: Membrane.RawAudio, flow_control: :auto
+def_output_pad :output, accepted_format: Membrane.RawAudio, flow_control: :auto # Filters only; Sources/Endpoints need :manual or :push
 ```
 
 - **Availability**: `:always` (static, one instance, referenced by atom) or `:on_request` (dynamic, reference via `Pad.ref(:name, id)`)
-- **Flow control**: `:auto` (framework manages demand — preferred), `:manual` (explicit via `:demand`/`:redemand`), `:push` (no demand, risk of overflow)
+- **Flow control**: `:auto` (framework manages demand — preferred; not allowed on output pads of Sources/Endpoints), `:manual` (explicit via `:demand`/`:redemand`), `:push` (no demand, risk of overflow)
 - One input pad ↔ one output pad only; pads must have compatible `accepted_format`
 - Default pad names `:input`/`:output` allow omitting `via_in`/`via_out` in specs
 - **`accepted_format` matching syntax**: `_any` (accept anything) · `Membrane.RawAudio` (any struct of that type) · `%Membrane.RawAudio{channels: 2}` (match specific fields) · `%Membrane.RemoteStream{}` (unknown/unparsed stream). `any_of(pattern1, pattern2, ...)` matches if any pattern matches. 
