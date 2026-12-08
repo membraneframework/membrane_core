@@ -24,12 +24,12 @@ alwaysApply: false
 - **Inserting debug probes** — add `child(:probe, %Membrane.Debug.Filter{handle_buffer: &IO.inspect(&1, label: :buffer)})` between any two elements to log buffers without changing pipeline logic. You can use different logging functions than `IO.inspect/2`. More info: [Membrane.Debug.Filter](https://membrane-core.hexdocs.pm/Membrane.Debug.Filter.md).
 - **Linking children** - linked children pads accepted formats must have non-empty intersections
 - **Debugging** — check pad `accepted_format` compatibility
-- **Callback context** — every callback receives `ctx`; key fields: `ctx.children`, `ctx.pads`, `ctx.playback`; crash callbacks also have `ctx.crash_initiator`, `ctx.exit_reason`, `ctx.group_name`; see [Pipeline.CallbackContext](https://membrane-core.hexdocs.pm/Membrane.Pipeline.CallbackContext.md), [Bin.CallbackContext](https://membrane-core.hexdocs.pm/Membrane.Bin.CallbackContext.md), [Element.CallbackContext](https://membrane-core.hexdocs.pm/Membrane.Element.CallbackContext.md)
+- **Callback context** — every callback receives `ctx`; Pipelines and Bins have `ctx.children`, Elements and Bins have `ctx.pads`, all of them have `ctx.playback`; `handle_crash_group_down/3` also has `ctx.members`, `ctx.crash_initiator` and `ctx.crash_reason`; `handle_child_terminated/3` also has `ctx.exit_reason`, `ctx.group_name` and `ctx.crash_initiator`; see [Pipeline.CallbackContext](https://membrane-core.hexdocs.pm/Membrane.Pipeline.CallbackContext.md), [Bin.CallbackContext](https://membrane-core.hexdocs.pm/Membrane.Bin.CallbackContext.md), [Element.CallbackContext](https://membrane-core.hexdocs.pm/Membrane.Element.CallbackContext.md)
 - **Logging** — utilize `Membrane.Logger` instead of `Logger` in Membrane components; it prepends component path and name to log messages. Requires `require Membrane.Logger` in the module before calling any logging functions.
 - **Use `mix hex.info <plugin name>` when you need to check the newest version of a plugin**
 - **Search for appropriate plugins in [packages_list.md](https://membrane-core.hexdocs.pm/packages_list.md)** before writing one
-- **Check input and output pad definitions of elements in `deps/` (use `cat <filename> | grep def_input_pad` and `cat <filename> | grep def_output pad`) to make sure output pad's `accepted_stream_format` is compatible with `accepted_stream_format` of the input pad which it is linked to.**
-- **If the `accepted_stream_format` doesn't match, search for an element which can act as an adapter**
+- **Check input and output pad definitions of elements in `deps/` (use `cat <filename> | grep def_input_pad` and `cat <filename> | grep def_output_pad`) to make sure output pad's `accepted_format` is compatible with `accepted_format` of the input pad which it is linked to.**
+- **If the `accepted_format` doesn't match, search for an element which can act as an adapter**
 - **When constructing Membrane Pipeline, lean towards using most powerful Membrane Components, which are [Boombox.Bin](https://boombox.hexdocs.pm/llms.txt) and [Membrane.Transcoder](https://membrane-transcoder-plugin.hexdocs.pm/llms.txt), instead of using many smaller plugins**
 
 ---
@@ -38,8 +38,8 @@ alwaysApply: false
 
 - **Modifying code in `deps/` directory** - never do that
 - **Using `child/2` for an already-spawned child** — `child/2` always spawns a new process; use `get_child/1` to reference an existing one; duplicating a name raises an error
-- **Linking static pads outside the spawning spec** — static pads must be linked in the same `spec` that spawns the component; linking them later raises a `LinkError`
-- **Not wiring a dynamic bin pad in `handle_pad_added/3`** — a dynamic bin input pad must be connected to an internal child within 5 seconds or a `LinkError` is raised
+- **Linking static pads outside the spawning spec** — static pads must be linked in the same `spec` that spawns the component; a component spawned with an unlinked static pad raises a `Membrane.ParentError`
+- **Not wiring a dynamic bin pad in `handle_pad_added/3`** — a dynamic bin pad (input or output) must be connected to an internal child within 5 seconds or a `Membrane.LinkError` is raised
 - **Heavy work in `handle_init/2`** — `handle_init` is synchronous and blocks the parent; move file I/O, network connections, etc. to `handle_setup/2`
 - **Producing data before `handle_playing/2`** — pads are not ready until `:playing`; don't send buffers from `handle_setup/2`
 - **Returning non-spec actions from `handle_init/2`** — we recommend to return only `:spec` action from this callback.
@@ -98,7 +98,7 @@ handle_playing/2   component is ready — start producing/consuming data
 All components spawned in the same `:spec` action enter `:playing` together (they synchronize to the slowest setup). Elements and Bins wait for their parent before `handle_playing/2`.
 
 **Stream format and EOS rules (critical for filter authors):**
-- A source/filter **must send `{:stream_format, {pad, format}}` before the first buffer** on each output pad, or downstream elements crash
+- A source/filter **must send `{:stream_format, {pad, format}}` before the first buffer** on each output pad, or it crashes with a `Membrane.ElementError`
 - The default [`handle_stream_format/4`](https://membrane-core.hexdocs.pm/Membrane.Element.WithInputPads.md) in filters forwards the format downstream — if you override it, you must forward manually or return the `{:stream_format, ...}` action yourself
 - The default [`handle_end_of_stream/3`](https://membrane-core.hexdocs.pm/Membrane.Element.WithInputPads.md) in filters forwards EOS downstream — overriding without forwarding will stall the pipeline
 
@@ -132,7 +132,7 @@ bin_input(:input) |> child(:filter, MyFilter) |> bin_output(:output)
 
 **Bin pad wiring rules:**
 - `bin_input(pad_ref)` / `bin_output(pad_ref)` are the interior side of the bin's own pads
-- Dynamic bin input pads **must** be wired inside `handle_pad_added/3` within 5 seconds or a `LinkError` is raised
+- Dynamic bin pads (input and output) **must** be wired inside `handle_pad_added/3` within 5 seconds or a `Membrane.LinkError` is raised
 - Linking to a bin actually links directly to the inner component (no extra message hop)
 
 ---
@@ -157,6 +157,9 @@ def handle_child_notification({:new_tracks, tracks}, :demuxer, _ctx, state) do
   end)
   {[spec: spec], state}
 end
+
+# 3. Your clauses replace the default callback, so other notifications need a catch-all
+def handle_child_notification(_notification, _child, _ctx, state), do: {[], state}
 ```
 
 ---
@@ -211,11 +214,11 @@ Actions are returned from callbacks as `{[action_list], state}`. Full reference 
 
 - [Membrane.Element.Action](https://membrane-core.hexdocs.pm/Membrane.Element.Action.md) — buffers, stream_format, events, EOS, demand, timers, notify_parent, setup, terminate
 - [Membrane.Bin.Action](https://membrane-core.hexdocs.pm/Membrane.Bin.Action.md) — spec, remove_children, remove_link, notify_parent, notify_child, timers, setup, terminate
-- [Membrane.Pipeline.Action](https://membrane-core.hexdocs.pm/Membrane.Pipeline.Action.md) — spec, remove_children, remove_link, notify_child, timers, terminate
+- [Membrane.Pipeline.Action](https://membrane-core.hexdocs.pm/Membrane.Pipeline.Action.md) — spec, remove_children, remove_link, notify_child, timers, setup, reply, terminate
 
 ---
 
-## Key Source Files
+## Key Modules
 
 | Module | Purpose |
 |--------|---------|
@@ -238,8 +241,8 @@ Actions are returned from callbacks as `{[action_list], state}`. Full reference 
 Callbacks are documented in the relevant behaviour modules:
 
 - [Membrane.Pipeline](https://membrane-core.hexdocs.pm/Membrane.Pipeline.md) — `handle_init`, `handle_setup`, `handle_playing`, `handle_call`, `handle_child_notification`, `handle_child_terminated`, `handle_crash_group_down`, `handle_element_end_of_stream`, etc.
-- [Membrane.Bin](https://membrane-core.hexdocs.pm/Membrane.Bin.md) — same as Pipeline plus `handle_pad_added`, `handle_pad_removed`, `handle_parent_notification`
-- [Membrane.Element.Base](https://membrane-core.hexdocs.pm/Membrane.Element.Base.md) — callbacks common to all elements: `handle_init`, `handle_setup`, `handle_playing`, `handle_pad_added`, `handle_pad_removed`, `handle_parent_notification`, `handle_info`, `handle_tick`
+- [Membrane.Bin](https://membrane-core.hexdocs.pm/Membrane.Bin.md) — same as Pipeline without `handle_call`, plus `handle_pad_added`, `handle_pad_removed`, `handle_parent_notification`
+- [Membrane.Element.Base](https://membrane-core.hexdocs.pm/Membrane.Element.Base.md) — callbacks common to all elements: `handle_init`, `handle_setup`, `handle_playing`, `handle_pad_added`, `handle_pad_removed`, `handle_parent_notification`, `handle_event`, `handle_info`, `handle_tick`
 - [Membrane.Element.WithInputPads](https://membrane-core.hexdocs.pm/Membrane.Element.WithInputPads.md) — `handle_buffer`, `handle_stream_format`, `handle_start_of_stream`, `handle_end_of_stream`
 - [Membrane.Element.WithOutputPads](https://membrane-core.hexdocs.pm/Membrane.Element.WithOutputPads.md) — `handle_demand`
 - [Membrane.Source](https://membrane-core.hexdocs.pm/Membrane.Source.md), [Membrane.Filter](https://membrane-core.hexdocs.pm/Membrane.Filter.md), [Membrane.Sink](https://membrane-core.hexdocs.pm/Membrane.Sink.md), [Membrane.Endpoint](https://membrane-core.hexdocs.pm/Membrane.Endpoint.md) — combine the above with default implementations
