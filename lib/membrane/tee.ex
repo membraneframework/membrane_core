@@ -61,7 +61,7 @@ defmodule Membrane.Tee do
       end
 
     maybe_eos =
-      if ctx.pads.input.end_of_stream?,
+      if Map.has_key?(ctx.pads, :input) and ctx.pads.input.end_of_stream?,
         do: [end_of_stream: output_pad],
         else: []
 

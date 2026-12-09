@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.3.7
+* Fix `Membrane.Tee` crashing when an output pad is linked before the input pad [#1217](https://github.com/membraneframework/membrane_core/pull/1217)
+
 ## 1.3.6
 * Reduce the per-buffer processing overhead in elements [#1188](https://github.com/membraneframework/membrane_core/pull/1188)
 
