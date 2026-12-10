@@ -9,27 +9,8 @@ alwaysApply: false
 
 **Package**: `membrane_core` ~> 1.3 | **Docs**: https://membrane-core.hexdocs.pm/ | **Module index**: https://membrane-core.hexdocs.pm/llms.txt | **Demos**: https://github.com/membraneframework/membrane_demo | **All packages**: [packages_list.md](https://membrane-core.hexdocs.pm/packages_list.md)
 
-## How to Approach Tasks
+## Start With Existing Components
 
-- **New component** — before writing a new element, check [packages_list.md](https://membrane-core.hexdocs.pm/packages_list.md) to see if it already exists in an existing plugin; if not, identify subtype (Source/Filter/Sink/Endpoint/Bin), define pads, implement required callbacks (`handle_buffer/4` for filters/sinks, `handle_demand/5` for manual-flow sources)
-- **Generating boilerplate** — use `mix membrane.gen.filter MyApp.MyFilter`, `mix membrane.gen.source`, `mix membrane.gen.sink`, `mix membrane.gen.endpoint`, `mix membrane.gen.bin`, `mix membrane.gen.pipeline` instead of writing component skeletons by hand
-- **Choosing element subtype** — prefer `Filter` for transformations (has sensible defaults for stream_format forwarding); use `Endpoint` only when output is unrelated to input (e.g. a UDP Endpoint); use `Source`/`Sink` for pure producers/consumers
-- **Flow control** — default to `:auto` on input pads and Filters' output pads; only use `:manual` when you need fine-grained backpressure control; output pads of Sources/Endpoints can't be `:auto` and need `:manual` (with `handle_demand/5`) or `:push`. Almost the only use case of `:push` are output pads of Sources/Endpoints that cannot control when they produce data, e.g. UDP Source/Endpoint.
-- **Pipeline topology** — use the ChildrenSpec DSL (`child/2`, `get_child/1`, `via_in/2`, `via_out/2`) (more info: [Membrane.ChildrenSpec](https://membrane-core.hexdocs.pm/Membrane.ChildrenSpec.md))
-- **Static vs dynamic topology** — return `spec:` from `handle_init/2` for static pipelines; return additional `spec:` actions from any callback (e.g. `handle_child_notification/4`) to grow the topology at runtime
-- **Naming children** — use atoms (`:source`) for singletons, tuples (`{:decoder, track_id}`) for multi-instance children of the same type
-- **Detecting pipeline completion** — implement `handle_element_end_of_stream/4` in the pipeline to know when a sink's input pad received EOS; then return `{[terminate: :normal], state}` (doesn't work if sink is a Membrane.Bin - then expect a custom message from the bin in `handle_child_notification` callback instead, if the bin sends it). An element's `handle_end_of_stream/3` returns before its parent gets `handle_element_end_of_stream/4`, so a sink can flush and close its output in that callback
-- **Dynamic tracks** (demuxers, variable inputs) — use the Dynamic Pads Pattern below
-- **Crash isolation** — group children with `{spec, group: <name>, crash_group_mode: :temporary}`; handle recovery in `handle_crash_group_down/3`; see [Crash Groups guide](https://membrane-core.hexdocs.pm/crash_groups.md)
-- **Inserting debug probes** — add `child(:probe, %Membrane.Debug.Filter{handle_buffer: &IO.inspect(&1, label: :buffer)})` between any two elements to log buffers without changing pipeline logic. You can use different logging functions than `IO.inspect/2`. More info: [Membrane.Debug.Filter](https://membrane-core.hexdocs.pm/Membrane.Debug.Filter.md).
-- **Linking children** - linked children pads accepted formats must have non-empty intersections
-- **Debugging** — check pad `accepted_format` compatibility
-- **Callback context** — every callback receives `ctx`; Pipelines and Bins have `ctx.children`, Elements and Bins have `ctx.pads`, all of them have `ctx.playback`; `handle_crash_group_down/3` also has `ctx.members`, `ctx.crash_initiator` and `ctx.crash_reason`; `handle_child_terminated/3` also has `ctx.exit_reason`, `ctx.group_name` and `ctx.crash_initiator`; see [Pipeline.CallbackContext](https://membrane-core.hexdocs.pm/Membrane.Pipeline.CallbackContext.md), [Bin.CallbackContext](https://membrane-core.hexdocs.pm/Membrane.Bin.CallbackContext.md), [Element.CallbackContext](https://membrane-core.hexdocs.pm/Membrane.Element.CallbackContext.md)
-- **Logging** — utilize `Membrane.Logger` instead of `Logger` in Membrane components; it prepends component path and name to log messages. Requires `require Membrane.Logger` in the module before calling any logging functions.
-- **Plugin versions** — `mix hex.info <package>` shows the newest version and marks retired releases; a retired package has a successor in [packages_list.md](https://membrane-core.hexdocs.pm/packages_list.md) (e.g. `membrane_h264_plugin` → `membrane_h26x_plugin`). Add only the plugins you use directly to `mix.exs` and let Hex resolve the packages they depend on; pinning the newest version of each often ends in `Hex dependency resolution failed`
-- **Search for appropriate plugins in [packages_list.md](https://membrane-core.hexdocs.pm/packages_list.md)** before writing an element. Plugins with native code (FFmpeg, MAD, FDK AAC, Lame, ...) download precompiled libraries when they compile (macOS and Linux), so they need neither a system FFmpeg nor the `ffmpeg` CLI — use them instead of writing your own resampler, parser or converter
-- **Reading a plugin's API** — don't guess file paths in `deps/`, they rarely match the package or module name. Run `grep -rnE -A6 "^defmodule|def_input_pad|def_output_pad|def_options" deps/<package>/lib` to get modules, pads and options at once, then make sure the output pad's `accepted_format` is compatible with the `accepted_format` of the input pad it is linked to
-- **If the `accepted_format` doesn't match, search for an element which can act as an adapter.** Typical cases: `Membrane.File.Source` emits `%Membrane.RemoteStream{}`, and decoders and muxers usually expect a parsed stream, so put a parser in front (`Membrane.H264.Parser`, `Membrane.AAC.Parser`, `Membrane.RawAudioParser`); encoders often accept one raw format only, so put a converter in front (e.g. `Membrane.FFmpeg.SWResample.Converter` for sample rate, sample format and channels)
 - **Start with Boombox when the task is to receive, convert or send media in common formats** — the `boombox` package (`{:boombox, "~> 0.3"}`) reads and writes files (MP4, MP3, WAV, AAC, Ogg, IVF, H264, H265), HLS, WebRTC/WHIP, RTP and SRT, reads RTMP and RTSP, and adds the parsers, decoders and encoders itself, so it replaces a chain of many smaller plugins ([docs](https://boombox.hexdocs.pm/llms.txt))
   - When nothing has to happen between input and output, you need no pipeline: `Boombox.run(input: "rtmp://localhost:5432", output: "index.m3u8")`
   - When your own elements process the stream, use `Boombox.Bin` as the source or the sink of your pipeline and write only the part in between:
@@ -44,7 +25,11 @@ alwaysApply: false
     As a sink it takes `output:` and pads linked with `via_in(:input, options: [kind: :video])`. One `Boombox.Bin` is either a source or a sink, never both
   - Boombox has few options per endpoint. Build the chain from plugins only when the task needs something Boombox can't set (e.g. the HLS segment duration)
 - **Changing the codec or raw format of a stream** — use [Membrane.Transcoder](https://membrane-transcoder-plugin.hexdocs.pm/llms.txt) (`membrane_transcoder_plugin`) instead of chaining a decoder, a converter and an encoder yourself; it transcodes only when the input differs from the requested format. Its options differ between versions, so read its moduledoc in `deps/`
-- **Verifying media output** — a file that exists and has the right duration can still be broken. Decode it end to end (`ffmpeg -v error -i <output> -f null -` must print nothing) and compare frame count, first and last timestamps and the audio/video start offset with the input (`ffprobe -show_entries packet=pts_time,flags`). Do it again after every change of muxer or segment options
+- **Search for appropriate plugins in [packages_list.md](https://membrane-core.hexdocs.pm/packages_list.md)** before writing an element. Plugins with native code (FFmpeg, MAD, FDK AAC, Lame, ...) download precompiled libraries when they compile (macOS and Linux), so they need neither a system FFmpeg nor the `ffmpeg` CLI — use them instead of writing your own resampler, parser or converter
+- **Plugin versions** — `mix hex.info <package>` shows the newest version and marks retired releases; a retired package has a successor in [packages_list.md](https://membrane-core.hexdocs.pm/packages_list.md) (e.g. `membrane_h264_plugin` → `membrane_h26x_plugin`). Add only the plugins you use directly to `mix.exs` and let Hex resolve the packages they depend on; pinning the newest version of each often ends in `Hex dependency resolution failed`
+- **Linking children** - linked children pads accepted formats must have non-empty intersections
+- **Reading a plugin's API** — don't guess file paths in `deps/`, they rarely match the package or module name. Run `grep -rnE -A6 "^defmodule|def_input_pad|def_output_pad|def_options" deps/<package>/lib` to get modules, pads and options at once, then make sure the output pad's `accepted_format` is compatible with the `accepted_format` of the input pad it is linked to
+- **If the `accepted_format` doesn't match, search for an element which can act as an adapter.** Typical cases: `Membrane.File.Source` emits `%Membrane.RemoteStream{}`, and decoders and muxers usually expect a parsed stream, so put a parser in front (`Membrane.H264.Parser`, `Membrane.AAC.Parser`, `Membrane.RawAudioParser`); encoders often accept one raw format only, so put a converter in front (e.g. `Membrane.FFmpeg.SWResample.Converter` for sample rate, sample format and channels)
 
 ---
 
@@ -52,12 +37,13 @@ alwaysApply: false
 
 - **Defaults first** — link plugin elements with their default options and check the output before you set an option or write your own replacement. A non-default option or your own segmenter, resampler or file writer is justified only by a failure you saw with the defaults
 - **Read the README and the moduledoc before the source** — `deps/<package>/README.md` and the element's `@moduledoc` usually show the whole element chain and the options. Read implementation files only when these don't answer your question
+- **Verifying media output** — a file that exists and has the right duration can still be broken. Decode it end to end (`ffmpeg -v error -i <output> -f null -` must print nothing) and compare frame count, first and last timestamps and the audio/video start offset with the input (`ffprobe -show_entries packet=pts_time,flags`). Do it again after every change of muxer or segment options
+- **Write tests that can fail** — assert on buffers: their payloads, count and timestamps (`assert_sink_buffer/3`). A test that only checks the stream format, the end of stream or that a module is loaded passes with broken processing too
+- **Verify after the last change** — rerun the tests and the output check after your final edit, and report only what you ran
 - **Give every run a time limit** — a pipeline that never gets an end of stream runs forever. In a script, monitor the pipeline and wait with `receive do {:DOWN, ...} -> :ok after 30_000 -> System.halt(1) end`; don't chain such a run with other commands
 - **Prefer auto flow control and small elements** — before you write one element with manual demands and its own queue, check whether filters with auto flow control and the built-in elements (`Membrane.Funnel`, `Membrane.Tee`) do the job
 - **Keep timestamps right in your own filter** — an output buffer takes `pts`, `dts` and `metadata` from the input its payload comes from. `%{buffer | payload: new}` is right only when one input buffer gives one output buffer; compute the timestamps when you merge or split buffers, and don't send buffers with an empty payload
 - **Use the public API only** — no `Membrane.Core.*` and no plugin modules with `@moduledoc false`. In tests use `Membrane.Testing.Assertions` instead of matching the raw messages of `Membrane.Testing.Pipeline`
-- **Write tests that can fail** — assert on buffers: their payloads, count and timestamps (`assert_sink_buffer/3`). A test that only checks the stream format, the end of stream or that a module is loaded passes with broken processing too
-- **Verify after the last change** — rerun the tests and the output check after your final edit, and report only what you ran
 
 ---
 
@@ -81,17 +67,36 @@ alwaysApply: false
 ## Common Pitfalls
 
 - **Modifying code in `deps/` directory** - never do that
-- **Using `Membrane.FilterAggregator`** — never use it, it is deprecated; to group several children into one component write a `Membrane.Bin`
+- **Defining only some clauses of a callback** — your clauses replace the default implementation, so `handle_child_notification/4`, `handle_info/3` or `handle_parent_notification/3` crash with a `FunctionClauseError` on any other message (elements and bins from plugins do send notifications you don't expect); end them with a catch-all clause
+- **`Pad.ref/2` without `require Membrane.Pad`** — `Pad.ref` is a macro; without the `require` (in tests too) compilation fails with `Pad.ref/2 is undefined or private`
 - **Using `child/2` for an already-spawned child** — `child/2` always spawns a new process; use `get_child/1` to reference an existing one; duplicating a name raises an error
 - **Linking static pads outside the spawning spec** — static pads must be linked in the same `spec` that spawns the component; a component spawned with an unlinked static pad raises a `Membrane.ParentError`
-- **Not wiring a dynamic bin pad in `handle_pad_added/3`** — a dynamic bin pad (input or output) must be connected to an internal child within 5 seconds or a `Membrane.LinkError` is raised
-- **Heavy work in `handle_init/2`** — `handle_init` is synchronous and blocks the parent; move file I/O, network connections, etc. to `handle_setup/2`
 - **Producing data before `handle_playing/2`** — pads are not ready until `:playing`; `:buffer`, `:stream_format`, `:event`, `:end_of_stream`, `:demand` and `:redemand` actions returned earlier (from `handle_setup/2`, or from `handle_pad_added/3` and `handle_parent_notification/3` while `ctx.playback` is `:stopped`) raise a `Membrane.ActionError` (`Cannot invoke this action while component playback is stopped`)
+- **Heavy work in `handle_init/2`** — `handle_init` is synchronous and blocks the parent; move file I/O, network connections, etc. to `handle_setup/2`
 - **Returning non-spec actions from `handle_init/2`** — we recommend to return only `:spec` action from this callback.
-- **`Pad.ref/2` without `require Membrane.Pad`** — `Pad.ref` is a macro; without the `require` (in tests too) compilation fails with `Pad.ref/2 is undefined or private`
-- **Defining only some clauses of a callback** — your clauses replace the default implementation, so `handle_child_notification/4`, `handle_info/3` or `handle_parent_notification/3` crash with a `FunctionClauseError` on any other message (elements and bins from plugins do send notifications you don't expect); end them with a catch-all clause
+- **Not wiring a dynamic bin pad in `handle_pad_added/3`** — a dynamic bin pad (input or output) must be connected to an internal child within 5 seconds or a `Membrane.LinkError` is raised
 - **Unlinking a dynamic bin pad** — a bin keeps the inner link of a dynamic pad after the pad was unlinked from outside, so the obvious code breaks as soon as a pad is unlinked and used again. Follow [Bins Whose Dynamic Pads Get Unlinked](#bins-whose-dynamic-pads-get-unlinked) whenever children linked to a bin's dynamic pads can be removed while the bin lives
 - **Reusing a child name or pad ref right after `remove_children`** — removal is asynchronous. The name stays taken until the child is gone from `ctx.children`, and a spec that reuses it earlier raises `Membrane.ParentError` (`Duplicated names in children specification`). `handle_child_terminated/3` is the first callback in which the child is gone, so a `spec` returned from it can already reuse the name and link the same pad ref again (in tests wait for `assert_child_terminated/2`)
+- **Using `Membrane.FilterAggregator`** — never use it, it is deprecated; to group several children into one component write a `Membrane.Bin`
+
+---
+
+## How to Approach Tasks
+
+- **New component** — before writing a new element, check [packages_list.md](https://membrane-core.hexdocs.pm/packages_list.md) to see if it already exists in an existing plugin; if not, identify subtype (Source/Filter/Sink/Endpoint/Bin), define pads, implement required callbacks (`handle_buffer/4` for filters/sinks, `handle_demand/5` for manual-flow sources)
+- **Generating boilerplate** — use `mix membrane.gen.filter MyApp.MyFilter`, `mix membrane.gen.source`, `mix membrane.gen.sink`, `mix membrane.gen.endpoint`, `mix membrane.gen.bin`, `mix membrane.gen.pipeline` instead of writing component skeletons by hand
+- **Choosing element subtype** — prefer `Filter` for transformations (has sensible defaults for stream_format forwarding); use `Endpoint` only when output is unrelated to input (e.g. a UDP Endpoint); use `Source`/`Sink` for pure producers/consumers
+- **Flow control** — default to `:auto` on input pads and Filters' output pads; only use `:manual` when you need fine-grained backpressure control; output pads of Sources/Endpoints can't be `:auto` and need `:manual` (with `handle_demand/5`) or `:push`. Almost the only use case of `:push` are output pads of Sources/Endpoints that cannot control when they produce data, e.g. UDP Source/Endpoint.
+- **Pipeline topology** — use the ChildrenSpec DSL (`child/2`, `get_child/1`, `via_in/2`, `via_out/2`) (more info: [Membrane.ChildrenSpec](https://membrane-core.hexdocs.pm/Membrane.ChildrenSpec.md))
+- **Static vs dynamic topology** — return `spec:` from `handle_init/2` for static pipelines; return additional `spec:` actions from any callback (e.g. `handle_child_notification/4`) to grow the topology at runtime
+- **Naming children** — use atoms (`:source`) for singletons, tuples (`{:decoder, track_id}`) for multi-instance children of the same type
+- **Detecting pipeline completion** — implement `handle_element_end_of_stream/4` in the pipeline to know when a sink's input pad received EOS; then return `{[terminate: :normal], state}` (doesn't work if sink is a Membrane.Bin - then expect a custom message from the bin in `handle_child_notification` callback instead, if the bin sends it). An element's `handle_end_of_stream/3` returns before its parent gets `handle_element_end_of_stream/4`, so a sink can flush and close its output in that callback
+- **Dynamic tracks** (demuxers, variable inputs) — use the Dynamic Pads Pattern below
+- **Crash isolation** — group children with `{spec, group: <name>, crash_group_mode: :temporary}`; handle recovery in `handle_crash_group_down/3`; see [Crash Groups guide](https://membrane-core.hexdocs.pm/crash_groups.md)
+- **Callback context** — every callback receives `ctx`; Pipelines and Bins have `ctx.children`, Elements and Bins have `ctx.pads`, all of them have `ctx.playback`; `handle_crash_group_down/3` also has `ctx.members`, `ctx.crash_initiator` and `ctx.crash_reason`; `handle_child_terminated/3` also has `ctx.exit_reason`, `ctx.group_name` and `ctx.crash_initiator`; see [Pipeline.CallbackContext](https://membrane-core.hexdocs.pm/Membrane.Pipeline.CallbackContext.md), [Bin.CallbackContext](https://membrane-core.hexdocs.pm/Membrane.Bin.CallbackContext.md), [Element.CallbackContext](https://membrane-core.hexdocs.pm/Membrane.Element.CallbackContext.md)
+- **Logging** — utilize `Membrane.Logger` instead of `Logger` in Membrane components; it prepends component path and name to log messages. Requires `require Membrane.Logger` in the module before calling any logging functions.
+- **Inserting debug probes** — add `child(:probe, %Membrane.Debug.Filter{handle_buffer: &IO.inspect(&1, label: :buffer)})` between any two elements to log buffers without changing pipeline logic. You can use different logging functions than `IO.inspect/2`. More info: [Membrane.Debug.Filter](https://membrane-core.hexdocs.pm/Membrane.Debug.Filter.md).
+- **Debugging** — check pad `accepted_format` compatibility
 
 ---
 
@@ -255,21 +260,6 @@ defp link(pad), do: get_child(:core) |> via_out(pad) |> bin_output(pad)
 
 ---
 
-## Built-in Utility Elements
-
-| Module | Purpose |
-|--------|---------|
-| `Membrane.Funnel` | Multiple inputs → one output |
-| `Membrane.Tee` | One input → multiple outputs. Its input must be linked before any of its output pads, otherwise it crashes with `KeyError :input`: in a spec, write the link into the tee before the links out of it; in a bin, don't link the tee straight to `bin_input()`, put a pass-through element in between (`bin_input() \|> child(:in, Membrane.Debug.Filter) \|> child(:tee, Membrane.Tee)`) |
-| `Membrane.Connector` | Connect dynamic pads with internal buffering |
-| `Membrane.Testing.Source` | Inject buffers into a pipeline in tests |
-| `Membrane.Testing.Sink` | Capture and assert on buffers in tests |
-| `Membrane.Debug.Filter` | Log/inspect buffers flowing through pipeline |
-| `Membrane.Debug.Sink` | Log/inspect buffers at pipeline end |
-| `Membrane.FilterAggregator` | It is deprecated, just don't use it |
-
----
-
 ## Testing
 
 ```elixir
@@ -291,6 +281,21 @@ assert_end_of_stream(pipeline, :sink)
 - `%Testing.Sink{autodemand: false}` consumes only on request: `Testing.Pipeline.notify_child(pipeline, :sink, {:make_demand, n})`. Call `assert_sink_playing(pipeline, :sink)` first, a demand made earlier crashes the sink. A sink that never demands is the way to test backpressure
 - `Testing.Pipeline.execute_actions(pipeline, spec: ...)` (or `remove_children: ...`) changes the topology of a running test pipeline
 - `assert_child_playing/2`, `assert_child_terminated/2`, `assert_child_pad_removed/3` wait for lifecycle changes; use them instead of `Process.sleep/1`
+
+---
+
+## Built-in Utility Elements
+
+| Module | Purpose |
+|--------|---------|
+| `Membrane.Funnel` | Multiple inputs → one output |
+| `Membrane.Tee` | One input → multiple outputs. Its input must be linked before any of its output pads, otherwise it crashes with `KeyError :input`: in a spec, write the link into the tee before the links out of it; in a bin, don't link the tee straight to `bin_input()`, put a pass-through element in between (`bin_input() \|> child(:in, Membrane.Debug.Filter) \|> child(:tee, Membrane.Tee)`) |
+| `Membrane.Connector` | Connect dynamic pads with internal buffering |
+| `Membrane.Testing.Source` | Inject buffers into a pipeline in tests |
+| `Membrane.Testing.Sink` | Capture and assert on buffers in tests |
+| `Membrane.Debug.Filter` | Log/inspect buffers flowing through pipeline |
+| `Membrane.Debug.Sink` | Log/inspect buffers at pipeline end |
+| `Membrane.FilterAggregator` | It is deprecated, just don't use it |
 
 ---
 
