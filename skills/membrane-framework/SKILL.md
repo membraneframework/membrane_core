@@ -75,8 +75,8 @@ alwaysApply: false
 - **Heavy work in `handle_init/2`** — `handle_init` is synchronous and blocks the parent; move file I/O, network connections, etc. to `handle_setup/2`
 - **Returning non-spec actions from `handle_init/2`** — we recommend to return only `:spec` action from this callback.
 - **Not wiring a dynamic bin pad in `handle_pad_added/3`** — a dynamic bin pad (input or output) must be connected to an internal child within 5 seconds or a `Membrane.LinkError` is raised
-- **Unlinking a dynamic bin pad** — a bin keeps the inner link of a dynamic pad after the pad was unlinked from outside, so the obvious code breaks as soon as a pad is unlinked and used again. Follow [Bins Whose Dynamic Pads Get Unlinked](#bins-whose-dynamic-pads-get-unlinked) whenever children linked to a bin's dynamic pads can be removed while the bin lives
-- **Reusing a child name or pad ref right after `remove_children`** — removal is asynchronous. The name stays taken until the child is gone from `ctx.children`, and a spec that reuses it earlier raises `Membrane.ParentError` (`Duplicated names in children specification`). `handle_child_terminated/3` is the first callback in which the child is gone, so a `spec` returned from it can already reuse the name and link the same pad ref again (in tests wait for `assert_child_terminated/2`)
+- **Linking a bin's dynamic pad again after it was unlinked** — a pad ref of a bin is used for one link only; when the peer is removed and a new one comes, the parent links it with a new pad ref (e.g. `via_out(Pad.ref(:output, make_ref()))`), and the bin wires that new pad in `handle_pad_added/3` as usual
+- **Reusing a child name or pad ref right after `remove_children`** — removal is asynchronous. The name stays taken until the child is gone from `ctx.children`, and a spec that reuses it earlier raises `Membrane.ParentError` (`Duplicated names in children specification`). `handle_child_terminated/3` is the first callback in which the child is gone, so a `spec` returned from it can already reuse the name and link the same pad ref of an element again (in tests wait for `assert_child_terminated/2`)
 - **Using `Membrane.FilterAggregator`** — never use it, it is deprecated; to group several children into one component write a `Membrane.Bin`
 
 ---
@@ -188,7 +188,6 @@ bin_input(:input) |> child(:filter, MyFilter) |> bin_output(:output)
 - `bin_input(pad_ref)` / `bin_output(pad_ref)` are the interior side of the bin's own pads
 - Dynamic bin pads (input and output) **must** be wired inside `handle_pad_added/3` within 5 seconds or a `Membrane.LinkError` is raised
 - Linking to a bin actually links directly to the inner component (no extra message hop)
-- If the children linked to a bin's dynamic pads can be removed while the bin lives, wire the pads as in [Bins Whose Dynamic Pads Get Unlinked](#bins-whose-dynamic-pads-get-unlinked)
 
 ---
 
@@ -215,47 +214,6 @@ end
 
 # 3. Your clauses replace the default callback, so other notifications need a catch-all
 def handle_child_notification(_notification, _child, _ctx, state), do: {[], state}
-```
-
----
-
-## Bins Whose Dynamic Pads Get Unlinked
-
-When the peer of a bin's dynamic pad (input or output) is removed, the bin gets `handle_pad_removed/3`, but it keeps the inner link it made for that pad in `handle_pad_added/3`. What fails because of that:
-
-- Linking the same pad ref of the bin again → the bin crashes with `Membrane.LinkError` (`Attempted to link the following pads more than once: ... of child {Membrane.Bin, :itself}`)
-- Returning `remove_link` for the inner link from the bin's `handle_pad_removed/3` → the bin crashes with `Membrane.UnknownPadError`
-- Giving each bin pad its own inner child and returning `remove_children` from `handle_pad_removed/3` → works only if the pad ref comes back late; if it comes back at once, the old child's death removes the new pad and the parent crashes with `Membrane.CallbackError` (`handle_child_pad_removed/4 is not implemented`)
-
-**In the parent** — never link a pad ref of a bin a second time. Use a new id for every link, e.g. `via_out(Pad.ref(:output, make_ref()))`. This is enough when you write both the bin and its parent and links change rarely (every unlink leaves one stale entry in the bin).
-
-**In the bin** — when its users may reuse pad refs, or links come and go often, remove the stale inner link in a later callback and let a pad that comes back too early wait for it:
-
-```elixir
-# state has: stale: MapSet.new(), waiting: MapSet.new()
-
-def handle_pad_added(pad, _ctx, state) do
-  if pad in state.stale,
-    do: {[], %{state | waiting: MapSet.put(state.waiting, pad)}},
-    else: {[spec: link(pad)], state}
-end
-
-def handle_pad_removed(pad, _ctx, state) do
-  send(self(), {:remove_stale_link, pad})
-  {[], %{state | stale: MapSet.put(state.stale, pad)}}
-end
-
-def handle_info({:remove_stale_link, pad}, _ctx, state) do
-  relink = if pad in state.waiting, do: [spec: link(pad)], else: []
-  state = %{state | stale: MapSet.delete(state.stale, pad), waiting: MapSet.delete(state.waiting, pad)}
-  # {child, pad ref of that child}; here the inner child's pad has the same ref as the bin's pad
-  {[remove_link: {:core, pad}] ++ relink, state}
-end
-
-def handle_info(_message, _ctx, state), do: {[], state}
-
-defp link(pad), do: get_child(:core) |> via_out(pad) |> bin_output(pad)
-# for a dynamic input pad: bin_input(pad) |> via_in(pad) |> get_child(:core)
 ```
 
 ---
@@ -289,7 +247,7 @@ assert_end_of_stream(pipeline, :sink)
 | Module | Purpose |
 |--------|---------|
 | `Membrane.Funnel` | Multiple inputs → one output |
-| `Membrane.Tee` | One input → multiple outputs. Its input must be linked before any of its output pads, otherwise it crashes with `KeyError :input`: in a spec, write the link into the tee before the links out of it; in a bin, don't link the tee straight to `bin_input()`, put a pass-through element in between (`bin_input() \|> child(:in, Membrane.Debug.Filter) \|> child(:tee, Membrane.Tee)`) |
+| `Membrane.Tee` | One input → multiple outputs |
 | `Membrane.Connector` | Connect dynamic pads with internal buffering |
 | `Membrane.Testing.Source` | Inject buffers into a pipeline in tests |
 | `Membrane.Testing.Sink` | Capture and assert on buffers in tests |
