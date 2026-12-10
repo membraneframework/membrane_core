@@ -66,7 +66,7 @@ alwaysApply: false
 
 ## Common Pitfalls
 
-- **Modifying code in `deps/` directory** - never do that
+- **Modifying code in `deps/` directory** - never do that; the changes are lost silently on the next dependency update
 - **Defining only some clauses of a callback** — your clauses replace the default implementation, so `handle_child_notification/4`, `handle_info/3` or `handle_parent_notification/3` crash with a `FunctionClauseError` on any other message (elements and bins from plugins do send notifications you don't expect); end them with a catch-all clause
 - **`Pad.ref/2` without `require Membrane.Pad`** — `Pad.ref` is a macro; without the `require` (in tests too) compilation fails with `Pad.ref/2 is undefined or private`
 - **Sending a buffer before the stream format** — a source/filter must send `{:stream_format, {pad, format}}` before the first buffer on each output pad, or it crashes with a `Membrane.ElementError`
