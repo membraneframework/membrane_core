@@ -27,7 +27,7 @@ alwaysApply: false
 - **Changing the codec or raw format of a stream** — use [Membrane.Transcoder](https://membrane-transcoder-plugin.hexdocs.pm/llms.txt) (`membrane_transcoder_plugin`) instead of chaining a decoder, a converter and an encoder yourself; it transcodes only when the input differs from the requested format. Its options differ between versions, so read its moduledoc in `deps/`
 - **Search for appropriate plugins in [packages_list.md](https://membrane-core.hexdocs.pm/packages_list.md)** before writing an element. Plugins with native code (FFmpeg, MAD, FDK AAC, Lame, ...) download precompiled libraries when they compile (macOS and Linux), so they need neither a system FFmpeg nor the `ffmpeg` CLI — use them instead of writing your own resampler, parser or converter
 - **Plugin versions** — `mix hex.info <package>` shows the newest version and marks retired releases; a retired package has a successor in [packages_list.md](https://membrane-core.hexdocs.pm/packages_list.md) (e.g. `membrane_h264_plugin` → `membrane_h26x_plugin`). Add only the plugins you use directly to `mix.exs` and let Hex resolve the packages they depend on; pinning the newest version of each often ends in `Hex dependency resolution failed`
-- **Linking children** - linked children pads accepted formats must have non-empty intersections
+- **Linking children** - linked children pads accepted formats must have non-empty intersections; when a link fails, check pad `accepted_format` compatibility first
 - **Reading a plugin's API** — don't guess file paths in `deps/`, they rarely match the package or module name. Run `grep -rnE -A6 "^defmodule|def_input_pad|def_output_pad|def_options" deps/<package>/lib` to get modules, pads and options at once, then make sure the output pad's `accepted_format` is compatible with the `accepted_format` of the input pad it is linked to
 - **If the `accepted_format` doesn't match, search for an element which can act as an adapter.** Typical cases: `Membrane.File.Source` emits `%Membrane.RemoteStream{}`, and decoders and muxers usually expect a parsed stream, so put a parser in front (`Membrane.H264.Parser`, `Membrane.AAC.Parser`, `Membrane.RawAudioParser`); encoders often accept one raw format only, so put a converter in front (e.g. `Membrane.FFmpeg.SWResample.Converter` for sample rate, sample format and channels)
 
@@ -69,6 +69,9 @@ alwaysApply: false
 - **Modifying code in `deps/` directory** - never do that
 - **Defining only some clauses of a callback** — your clauses replace the default implementation, so `handle_child_notification/4`, `handle_info/3` or `handle_parent_notification/3` crash with a `FunctionClauseError` on any other message (elements and bins from plugins do send notifications you don't expect); end them with a catch-all clause
 - **`Pad.ref/2` without `require Membrane.Pad`** — `Pad.ref` is a macro; without the `require` (in tests too) compilation fails with `Pad.ref/2 is undefined or private`
+- **Sending a buffer before the stream format** — a source/filter must send `{:stream_format, {pad, format}}` before the first buffer on each output pad, or it crashes with a `Membrane.ElementError`
+- **Overriding `handle_stream_format/4` in a filter without forwarding** — the default [`handle_stream_format/4`](https://membrane-core.hexdocs.pm/Membrane.Element.WithInputPads.md) forwards the format downstream; if you override it, you must forward manually or return the `{:stream_format, ...}` action yourself
+- **Overriding `handle_end_of_stream/3` in a filter without forwarding** — the default [`handle_end_of_stream/3`](https://membrane-core.hexdocs.pm/Membrane.Element.WithInputPads.md) forwards EOS downstream; overriding without forwarding will stall the pipeline
 - **Using `child/2` for an already-spawned child** — `child/2` always spawns a new process; use `get_child/1` to reference an existing one; duplicating a name raises an error
 - **Linking static pads outside the spawning spec** — static pads must be linked in the same `spec` that spawns the component; a component spawned with an unlinked static pad raises a `Membrane.ParentError`
 - **Producing data before `handle_playing/2`** — pads are not ready until `:playing`; `:buffer`, `:stream_format`, `:event`, `:end_of_stream`, `:demand` and `:redemand` actions returned earlier (from `handle_setup/2`, or from `handle_pad_added/3` and `handle_parent_notification/3` while `ctx.playback` is `:stopped`) raise a `Membrane.ActionError` (`Cannot invoke this action while component playback is stopped`)
@@ -83,7 +86,7 @@ alwaysApply: false
 
 ## How to Approach Tasks
 
-- **New component** — before writing a new element, check [packages_list.md](https://membrane-core.hexdocs.pm/packages_list.md) to see if it already exists in an existing plugin; if not, identify subtype (Source/Filter/Sink/Endpoint/Bin), define pads, implement required callbacks (`handle_buffer/4` for filters/sinks, `handle_demand/5` for manual-flow sources)
+- **New component** — when no existing plugin has it (see [Start With Existing Components](#start-with-existing-components)), identify subtype (Source/Filter/Sink/Endpoint/Bin), define pads, implement required callbacks (`handle_buffer/4` for filters/sinks, `handle_demand/5` for manual-flow sources)
 - **Generating boilerplate** — use `mix membrane.gen.filter MyApp.MyFilter`, `mix membrane.gen.source`, `mix membrane.gen.sink`, `mix membrane.gen.endpoint`, `mix membrane.gen.bin`, `mix membrane.gen.pipeline` instead of writing component skeletons by hand
 - **Choosing element subtype** — prefer `Filter` for transformations (has sensible defaults for stream_format forwarding); use `Endpoint` only when output is unrelated to input (e.g. a UDP Endpoint); use `Source`/`Sink` for pure producers/consumers
 - **Flow control** — default to `:auto` on input pads and Filters' output pads; only use `:manual` when you need fine-grained backpressure control; output pads of Sources/Endpoints can't be `:auto` and need `:manual` (with `handle_demand/5`) or `:push`. Almost the only use case of `:push` are output pads of Sources/Endpoints that cannot control when they produce data, e.g. UDP Source/Endpoint.
@@ -96,7 +99,6 @@ alwaysApply: false
 - **Callback context** — every callback receives `ctx`; Pipelines and Bins have `ctx.children`, Elements and Bins have `ctx.pads`, all of them have `ctx.playback`; `handle_crash_group_down/3` also has `ctx.members`, `ctx.crash_initiator` and `ctx.crash_reason`; `handle_child_terminated/3` also has `ctx.exit_reason`, `ctx.group_name` and `ctx.crash_initiator`; see [Pipeline.CallbackContext](https://membrane-core.hexdocs.pm/Membrane.Pipeline.CallbackContext.md), [Bin.CallbackContext](https://membrane-core.hexdocs.pm/Membrane.Bin.CallbackContext.md), [Element.CallbackContext](https://membrane-core.hexdocs.pm/Membrane.Element.CallbackContext.md)
 - **Logging** — utilize `Membrane.Logger` instead of `Logger` in Membrane components; it prepends component path and name to log messages. Requires `require Membrane.Logger` in the module before calling any logging functions.
 - **Inserting debug probes** — add `child(:probe, %Membrane.Debug.Filter{handle_buffer: &IO.inspect(&1, label: :buffer)})` between any two elements to log buffers without changing pipeline logic. You can use different logging functions than `IO.inspect/2`. More info: [Membrane.Debug.Filter](https://membrane-core.hexdocs.pm/Membrane.Debug.Filter.md).
-- **Debugging** — check pad `accepted_format` compatibility
 
 ---
 
@@ -150,11 +152,6 @@ handle_playing/2   component is ready — start producing/consuming data
 ```
 
 All components spawned in the same `:spec` action enter `:playing` together (they synchronize to the slowest setup). Elements and Bins wait for their parent before `handle_playing/2`.
-
-**Stream format and EOS rules (critical for filter authors):**
-- A source/filter **must send `{:stream_format, {pad, format}}` before the first buffer** on each output pad, or it crashes with a `Membrane.ElementError`
-- The default [`handle_stream_format/4`](https://membrane-core.hexdocs.pm/Membrane.Element.WithInputPads.md) in filters forwards the format downstream — if you override it, you must forward manually or return the `{:stream_format, ...}` action yourself
-- The default [`handle_end_of_stream/3`](https://membrane-core.hexdocs.pm/Membrane.Element.WithInputPads.md) in filters forwards EOS downstream — overriding without forwarding will stall the pipeline
 
 Full lifecycle guide: [Lifecycle of Membrane Components](https://membrane-core.hexdocs.pm/components_lifecycle.md)
 
