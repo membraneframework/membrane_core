@@ -1,7 +1,11 @@
 # Changelog
 
-## 1.3.7
+## 1.3.8
 * Depend on `ratio_fork` instead of `ratio`, so that projects using `membrane_core` can use Decimal 3 [#1219](https://github.com/membraneframework/membrane_core/pull/1219)
+
+## 1.3.7
+* Fix `Membrane.Connector` crashing after its only linked pad is removed [#1218](https://github.com/membraneframework/membrane_core/pull/1218)
+* Fix `Membrane.Tee` crashing when an output pad is linked before the input pad [#1217](https://github.com/membraneframework/membrane_core/pull/1217)
 
 ## 1.3.6
 * Reduce the per-buffer processing overhead in elements [#1188](https://github.com/membraneframework/membrane_core/pull/1188)
