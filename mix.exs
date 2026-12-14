@@ -1,7 +1,7 @@
 defmodule Membrane.Mixfile do
   use Mix.Project
 
-  @version "1.3.6"
+  @version "1.3.7"
   @source_ref "v#{@version}"
   @hex_packages_path "scripts/elixir/hex_packages.exs"
 
@@ -265,7 +265,7 @@ defmodule Membrane.Mixfile do
       {:qex, "~> 0.3"},
       {:telemetry, "~> 1.0"},
       {:bunch, "~> 1.6"},
-      {:ratio, "~> 3.0 or ~> 4.0"},
+      {:ratio_fork, "~> 4.0"},
       # Development
       {:ex_doc, "~> 0.40", only: :dev, runtime: false},
       {:makeup_diff, "~> 0.1", only: :dev, runtime: false},

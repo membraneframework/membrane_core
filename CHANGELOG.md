@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.3.7
+* Depend on `ratio_fork` instead of `ratio`, so that projects using `membrane_core` can use Decimal 3 [#1219](https://github.com/membraneframework/membrane_core/pull/1219)
+
 ## 1.3.6
 * Reduce the per-buffer processing overhead in elements [#1188](https://github.com/membraneframework/membrane_core/pull/1188)
 
