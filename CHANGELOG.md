@@ -1,6 +1,7 @@
 # Changelog
 
 ## 1.3.7
+* Fix `Membrane.Connector` crashing after its only linked pad is removed [#1218](https://github.com/membraneframework/membrane_core/pull/1218)
 * Fix `Membrane.Tee` crashing when an output pad is linked before the input pad [#1217](https://github.com/membraneframework/membrane_core/pull/1217)
 
 ## 1.3.6

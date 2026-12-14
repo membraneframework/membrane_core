@@ -61,9 +61,13 @@ defmodule Membrane.Connector do
   end
 
   @impl true
-  def handle_pad_removed(Pad.ref(direction, _ref), ctx, state) do
-    state = state |> Map.put(direction, nil)
-    maybe_pause_auto_demand(ctx, state)
+  def handle_pad_removed(Pad.ref(:input, _ref), _ctx, state) do
+    {[], %{state | input: nil, input_demand_paused?: false}}
+  end
+
+  @impl true
+  def handle_pad_removed(Pad.ref(:output, _ref), ctx, state) do
+    maybe_pause_auto_demand(ctx, %{state | output: nil})
   end
 
   @impl true
@@ -101,7 +105,7 @@ defmodule Membrane.Connector do
   end
 
   defp maybe_pause_auto_demand(ctx, state) do
-    if state.output == nil and not state.input_demand_paused? and
+    if state.input != nil and state.output == nil and not state.input_demand_paused? and
          ctx.pads[state.input].stream_format != nil,
        do: {[pause_auto_demand: state.input], %{state | input_demand_paused?: true}},
        else: {[], state}
