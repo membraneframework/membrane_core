@@ -24,7 +24,7 @@ You can also [follow Membrane on X (Twitter)](https://twitter.com/ElixirMembrane
 
 If you already had a chance to use Membrane, we will be grateful if you could fill out a quick [survey](https://forms.gle/dgVDFHUD7CUGxU5VA) to help us improve framework and decide on what to do next.
 
-For people who write Membrane code with AI assistants, we ship a [dedicated skill](#membrane-skill-for-ai-assistants) for them.
+For people who write Membrane code with AI agents, we ship a [dedicated skill](#membrane-skill-for-ai-agents) for them.
 
 Membrane is maintained by [Software Mansion](https://swmansion.com).
 
@@ -76,9 +76,9 @@ To learn step-by-step what exactly happens here, follow [this tutorial](https://
 
 The best place to learn Membrane is the [membrane.stream/learn](https://membrane.stream/learn) website and the [membrane_demo](https://github.com/membraneframework/membrane_demo) repository. Try them out, then hack something exciting!
 
-## Membrane skill for AI assistants
+## Membrane skill for AI agents
 
-This repo includes [`skills/membrane-framework/SKILL.md`](skills/membrane-framework/SKILL.md), a structured guide that helps AI coding assistants write Membrane code.
+This repo includes [`skills/membrane-framework/SKILL.md`](skills/membrane-framework/SKILL.md), a structured guide that helps AI coding agents write Membrane code.
 
 If you use [Claude Code](https://docs.claude.com/en/docs/claude-code), install it via the plugin system:
 
@@ -98,7 +98,7 @@ mkdir -p .cursor/rules && curl -fL https://raw.githubusercontent.com/membranefra
 For a cross-agent install, use [skills.sh](https://skills.sh)'s CLI via [`npx`](https://docs.npmjs.com/cli/v10/commands/npx):
 
 ```
-npx skills add membraneframework/membrane_core -g
+npx skills add membraneframework/membrane_core
 ```
 
 For agents `skills.sh` doesn't support, include the `SKILL.md` file directly in the agent's context, or copy its contents into whatever instruction file the tool reads.
