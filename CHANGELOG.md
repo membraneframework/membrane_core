@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.3.7
+* Fix `Membrane.Connector` crashing after its only linked pad is removed [#1218](https://github.com/membraneframework/membrane_core/pull/1218)
+
 ## 1.3.6
 * Reduce the per-buffer processing overhead in elements [#1188](https://github.com/membraneframework/membrane_core/pull/1188)
 

@@ -160,4 +160,66 @@ defmodule Membrane.Integration.ConnectorTest do
 
     Testing.Pipeline.terminate(pipeline)
   end
+
+  test "Membrane.Connector doesn't raise when its input pad is removed before output pad is linked" do
+    pipeline =
+      Testing.Pipeline.start_link_supervised!(
+        spec: child(:source, Source) |> child(:connector, Connector)
+      )
+
+    assert_child_playing(pipeline, :connector)
+
+    connector_monitor =
+      pipeline |> Testing.Pipeline.get_child_pid!(:connector) |> Process.monitor()
+
+    Testing.Pipeline.execute_actions(pipeline, remove_children: :source)
+    assert_child_terminated(pipeline, :source)
+
+    refute_receive {:DOWN, ^connector_monitor, :process, _pid, _reason}, 500
+    Testing.Pipeline.terminate(pipeline)
+  end
+
+  test "Membrane.Connector doesn't raise when its output pad is removed before input pad is linked" do
+    pipeline =
+      Testing.Pipeline.start_link_supervised!(
+        spec: child(:connector, Connector) |> child(:sink, Testing.Sink)
+      )
+
+    assert_child_playing(pipeline, :connector)
+
+    connector_monitor =
+      pipeline |> Testing.Pipeline.get_child_pid!(:connector) |> Process.monitor()
+
+    Testing.Pipeline.execute_actions(pipeline, remove_children: :sink)
+    assert_child_terminated(pipeline, :sink)
+
+    refute_receive {:DOWN, ^connector_monitor, :process, _pid, _reason}, 500
+    Testing.Pipeline.terminate(pipeline)
+  end
+
+  test "Membrane.Connector doesn't raise when output pad is linked after its paused input pad is removed" do
+    pipeline =
+      Testing.Pipeline.start_link_supervised!(
+        spec: child(:source, Source) |> child(:connector, Connector)
+      )
+
+    assert_child_playing(pipeline, :connector)
+
+    connector_monitor =
+      pipeline |> Testing.Pipeline.get_child_pid!(:connector) |> Process.monitor()
+
+    Testing.Pipeline.notify_child(pipeline, :source, {:stream_format, %Format{}})
+    Testing.Pipeline.notify_child(pipeline, :source, {:buffer, %Buffer{payload: <<>>}})
+    Testing.Pipeline.execute_actions(pipeline, remove_children: :source)
+    assert_child_terminated(pipeline, :source)
+
+    Testing.Pipeline.execute_actions(pipeline,
+      spec: get_child(:connector) |> child(:sink, Testing.Sink)
+    )
+
+    assert_child_playing(pipeline, :sink)
+
+    refute_receive {:DOWN, ^connector_monitor, :process, _pid, _reason}, 500
+    Testing.Pipeline.terminate(pipeline)
+  end
 end
