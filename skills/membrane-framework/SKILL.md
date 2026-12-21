@@ -9,6 +9,29 @@ alwaysApply: false
 
 **Package**: `membrane_core` ~> 1.3 | **Docs**: https://membrane-core.hexdocs.pm/ | **Module index**: https://membrane-core.hexdocs.pm/llms.txt | **Demos**: https://github.com/membraneframework/membrane_demo | **All packages**: [packages_list.md](https://membrane-core.hexdocs.pm/packages_list.md)
 
+## Start With Existing Components
+
+- **When constructing Membrane Pipeline, lean towards using most powerful Membrane Components, which are [Boombox.Bin](https://boombox.hexdocs.pm/llms.txt) and [Membrane.Transcoder](https://membrane-transcoder-plugin.hexdocs.pm/llms.txt), instead of using many smaller plugins**
+- **Search for appropriate plugins in [packages_list.md](https://membrane-core.hexdocs.pm/packages_list.md)** before writing one
+- **Use `mix hex.info <plugin name>` when you need to check the newest version of a plugin**
+- **Linking children** - linked children pads accepted formats must have non-empty intersections
+- **Check input and output pad definitions of elements in `deps/` (use `cat <filename> | grep def_input_pad` and `cat <filename> | grep def_output_pad`) to make sure output pad's `accepted_format` is compatible with `accepted_format` of the input pad which it is linked to.**
+- **If the `accepted_format` doesn't match, search for an element which can act as an adapter**
+
+---
+
+## Common Pitfalls
+
+- **Modifying code in `deps/` directory** - never do that
+- **Using `child/2` for an already-spawned child** — `child/2` always spawns a new process; use `get_child/1` to reference an existing one; duplicating a name raises an error
+- **Linking static pads outside the spawning spec** — static pads must be linked in the same `spec` that spawns the component; a component spawned with an unlinked static pad raises a `Membrane.ParentError`
+- **Producing data before `handle_playing/2`** — pads are not ready until `:playing`; don't send buffers from `handle_setup/2`
+- **Heavy work in `handle_init/2`** — `handle_init` is synchronous and blocks the parent; move file I/O, network connections, etc. to `handle_setup/2`
+- **Returning non-spec actions from `handle_init/2`** — we recommend to return only `:spec` action from this callback.
+- **Not wiring a dynamic bin pad in `handle_pad_added/3`** — a dynamic bin pad (input or output) must be connected to an internal child within 5 seconds or a `Membrane.LinkError` is raised
+
+---
+
 ## How to Approach Tasks
 
 - **New component** — before writing a new element, check [packages_list.md](https://membrane-core.hexdocs.pm/packages_list.md) to see if it already exists in an existing plugin; if not, identify subtype (Source/Filter/Sink/Endpoint/Bin), define pads, implement required callbacks (`handle_buffer/4` for filters/sinks, `handle_demand/5` for manual-flow sources)
@@ -21,28 +44,10 @@ alwaysApply: false
 - **Detecting pipeline completion** — implement `handle_element_end_of_stream/4` in the pipeline to know when a sink's input pad received EOS; then return `{[terminate: :normal], state}` (doesn't work if sink is a Membrane.Bin - then expect a custom message from the bin in `handle_child_notification` callback instead, if the bin sends it)
 - **Dynamic tracks** (demuxers, variable inputs) — use the Dynamic Pads Pattern below
 - **Crash isolation** — group children with `{spec, group: <name>, crash_group_mode: :temporary}`; handle recovery in `handle_crash_group_down/3`; see [Crash Groups guide](https://membrane-core.hexdocs.pm/crash_groups.md)
-- **Inserting debug probes** — add `child(:probe, %Membrane.Debug.Filter{handle_buffer: &IO.inspect(&1, label: :buffer)})` between any two elements to log buffers without changing pipeline logic. You can use different logging functions than `IO.inspect/2`. More info: [Membrane.Debug.Filter](https://membrane-core.hexdocs.pm/Membrane.Debug.Filter.md).
-- **Linking children** - linked children pads accepted formats must have non-empty intersections
-- **Debugging** — check pad `accepted_format` compatibility
 - **Callback context** — every callback receives `ctx`; Pipelines and Bins have `ctx.children`, Elements and Bins have `ctx.pads`, all of them have `ctx.playback`; `handle_crash_group_down/3` also has `ctx.members`, `ctx.crash_initiator` and `ctx.crash_reason`; `handle_child_terminated/3` also has `ctx.exit_reason`, `ctx.group_name` and `ctx.crash_initiator`; see [Pipeline.CallbackContext](https://membrane-core.hexdocs.pm/Membrane.Pipeline.CallbackContext.md), [Bin.CallbackContext](https://membrane-core.hexdocs.pm/Membrane.Bin.CallbackContext.md), [Element.CallbackContext](https://membrane-core.hexdocs.pm/Membrane.Element.CallbackContext.md)
 - **Logging** — utilize `Membrane.Logger` instead of `Logger` in Membrane components; it prepends component path and name to log messages. Requires `require Membrane.Logger` in the module before calling any logging functions.
-- **Use `mix hex.info <plugin name>` when you need to check the newest version of a plugin**
-- **Search for appropriate plugins in [packages_list.md](https://membrane-core.hexdocs.pm/packages_list.md)** before writing one
-- **Check input and output pad definitions of elements in `deps/` (use `cat <filename> | grep def_input_pad` and `cat <filename> | grep def_output_pad`) to make sure output pad's `accepted_format` is compatible with `accepted_format` of the input pad which it is linked to.**
-- **If the `accepted_format` doesn't match, search for an element which can act as an adapter**
-- **When constructing Membrane Pipeline, lean towards using most powerful Membrane Components, which are [Boombox.Bin](https://boombox.hexdocs.pm/llms.txt) and [Membrane.Transcoder](https://membrane-transcoder-plugin.hexdocs.pm/llms.txt), instead of using many smaller plugins**
-
----
-
-## Common Pitfalls
-
-- **Modifying code in `deps/` directory** - never do that
-- **Using `child/2` for an already-spawned child** — `child/2` always spawns a new process; use `get_child/1` to reference an existing one; duplicating a name raises an error
-- **Linking static pads outside the spawning spec** — static pads must be linked in the same `spec` that spawns the component; a component spawned with an unlinked static pad raises a `Membrane.ParentError`
-- **Not wiring a dynamic bin pad in `handle_pad_added/3`** — a dynamic bin pad (input or output) must be connected to an internal child within 5 seconds or a `Membrane.LinkError` is raised
-- **Heavy work in `handle_init/2`** — `handle_init` is synchronous and blocks the parent; move file I/O, network connections, etc. to `handle_setup/2`
-- **Producing data before `handle_playing/2`** — pads are not ready until `:playing`; don't send buffers from `handle_setup/2`
-- **Returning non-spec actions from `handle_init/2`** — we recommend to return only `:spec` action from this callback.
+- **Inserting debug probes** — add `child(:probe, %Membrane.Debug.Filter{handle_buffer: &IO.inspect(&1, label: :buffer)})` between any two elements to log buffers without changing pipeline logic. You can use different logging functions than `IO.inspect/2`. More info: [Membrane.Debug.Filter](https://membrane-core.hexdocs.pm/Membrane.Debug.Filter.md).
+- **Debugging** — check pad `accepted_format` compatibility
 
 ---
 
@@ -164,21 +169,6 @@ def handle_child_notification(_notification, _child, _ctx, state), do: {[], stat
 
 ---
 
-## Built-in Utility Elements
-
-| Module | Purpose |
-|--------|---------|
-| `Membrane.Funnel` | Multiple inputs → one output |
-| `Membrane.Tee` | One input → multiple outputs |
-| `Membrane.Connector` | Connect dynamic pads with internal buffering |
-| `Membrane.Testing.Source` | Inject buffers into a pipeline in tests |
-| `Membrane.Testing.Sink` | Capture and assert on buffers in tests |
-| `Membrane.Debug.Filter` | Log/inspect buffers flowing through pipeline |
-| `Membrane.Debug.Sink` | Log/inspect buffers at pipeline end |
-| `Membrane.FilterAggregator` | It is deprecated, just don't use it |
-
----
-
 ## Testing
 
 ```elixir
@@ -197,6 +187,21 @@ assert_end_of_stream(pipeline, :sink)
 ```
 
 - `Testing.DynamicSource` — like `Testing.Source` but with a dynamic output pad
+
+---
+
+## Built-in Utility Elements
+
+| Module | Purpose |
+|--------|---------|
+| `Membrane.Funnel` | Multiple inputs → one output |
+| `Membrane.Tee` | One input → multiple outputs |
+| `Membrane.Connector` | Connect dynamic pads with internal buffering |
+| `Membrane.Testing.Source` | Inject buffers into a pipeline in tests |
+| `Membrane.Testing.Sink` | Capture and assert on buffers in tests |
+| `Membrane.Debug.Filter` | Log/inspect buffers flowing through pipeline |
+| `Membrane.Debug.Sink` | Log/inspect buffers at pipeline end |
+| `Membrane.FilterAggregator` | It is deprecated, just don't use it |
 
 ---
 
