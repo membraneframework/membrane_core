@@ -47,6 +47,23 @@ alwaysApply: false
 
 ---
 
+## Project Setup
+
+- **Formatter** — put `import_deps: [:membrane_core]` in `.formatter.exs`; without it `mix format` adds parentheses to `def_input_pad`, `def_output_pad` and `def_options`
+- **Log level** — Membrane logs a lot on the `:debug` level, which buries test results and errors. Put `config :logger, level: String.to_existing_atom(System.get_env("LOG_LEVEL", "info"))` in `config/config.exs`: runs are quiet by default, and `LOG_LEVEL=debug mix ...` brings the debug logs back for one run without editing the config
+- **Reading output of a run** — don't pipe `mix test` or `mix run` into `tail`, `head` or `grep`. Write the output to a new file outside the project, then read parts of it:
+
+  ```sh
+  LOG="${TMPDIR:-/tmp}/membrane-$(date +%m%d-%H%M%S).log"; mix test > "$LOG" 2>&1; echo "exit=$? log=$LOG"; tail -n 30 "$LOG"
+  ```
+
+  - The printed `exit` code and the tail say whether the run passed. A `grep` that finds nothing doesn't prove it
+  - Query the printed path as often as you need instead of rerunning: `grep -nE -A8 '\*\* \(|\[error\]' <log>` for crashes and their stacktraces, `grep -n '<child name>' <log>` for one component (with `LOG_LEVEL=debug`)
+  - Every run gets its own file, named after its start time. Always use the path printed by the latest run, and rerun after you change the code; older files are there to compare with (`diff`)
+  - The log stays out of the repository, and unlike `mix run ... | head` a file can't kill the VM in the middle of a write and leave an `erl_crash.dump`
+
+---
+
 ## Common Pitfalls
 
 - **Modifying code in `deps/` directory** - never do that
