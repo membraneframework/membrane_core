@@ -33,6 +33,20 @@ alwaysApply: false
 
 ---
 
+## Working Method
+
+- **Defaults first** — link plugin elements with their default options and check the output before you set an option or write your own replacement. A non-default option or your own segmenter, resampler or file writer is justified only by a failure you saw with the defaults
+- **Read the README and the moduledoc before the source** — `deps/<package>/README.md` and the element's `@moduledoc` usually show the whole element chain and the options. Read implementation files only when these don't answer your question
+- **Verifying media output** — a file that exists and has the right duration can still be broken. Decode it end to end (`ffmpeg -v error -i <output> -f null -` must print nothing) and compare frame count, first and last timestamps and the audio/video start offset with the input (`ffprobe -show_entries packet=pts_time,flags`). Do it again after every change of muxer or segment options
+- **Write tests that can fail** — assert on buffers: their payloads, count and timestamps (`assert_sink_buffer/3`). A test that only checks the stream format, the end of stream or that a module is loaded passes with broken processing too
+- **Verify after the last change** — rerun the tests and the output check after your final edit, and report only what you ran
+- **Give every run a time limit** — a pipeline that never gets an end of stream runs forever. In a script, monitor the pipeline and wait with `receive do {:DOWN, ...} -> :ok after 30_000 -> System.halt(1) end`; don't chain such a run with other commands
+- **Prefer auto flow control and small elements** — before you write one element with manual demands and its own queue, check whether filters with auto flow control and the built-in elements (`Membrane.Funnel`, `Membrane.Tee`) do the job
+- **Keep timestamps right in your own filter** — an output buffer takes `pts`, `dts` and `metadata` from the input its payload comes from. `%{buffer | payload: new}` is right only when one input buffer gives one output buffer; compute the timestamps when you merge or split buffers, and don't send buffers with an empty payload
+- **Use the public API only** — no `Membrane.Core.*` and no plugin modules with `@moduledoc false`. In tests use `Membrane.Testing.Assertions` instead of matching the raw messages of `Membrane.Testing.Pipeline`
+
+---
+
 ## Common Pitfalls
 
 - **Modifying code in `deps/` directory** - never do that
