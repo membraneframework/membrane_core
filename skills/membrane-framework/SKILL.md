@@ -233,6 +233,9 @@ assert_end_of_stream(pipeline, :sink)
 ```
 
 - `Testing.DynamicSource` — like `Testing.Source` but with a dynamic output pad
+- `%Testing.Sink{autodemand: false}` consumes only on request: `Testing.Pipeline.notify_child(pipeline, :sink, {:make_demand, n})`. Call `assert_sink_playing(pipeline, :sink)` first, a demand made earlier crashes the sink. A sink that never demands is the way to test backpressure
+- `Testing.Pipeline.execute_actions(pipeline, spec: ...)` (or `remove_children: ...`) changes the topology of a running test pipeline
+- `assert_child_playing/2`, `assert_child_terminated/2`, `assert_child_pad_removed/3` wait for lifecycle changes; use them instead of `Process.sleep/1`
 
 ---
 
