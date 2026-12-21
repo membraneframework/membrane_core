@@ -14,7 +14,7 @@ alwaysApply: false
 - **When constructing Membrane Pipeline, lean towards using most powerful Membrane Components, which are [Boombox.Bin](https://boombox.hexdocs.pm/llms.txt) and [Membrane.Transcoder](https://membrane-transcoder-plugin.hexdocs.pm/llms.txt), instead of using many smaller plugins**
 - **Search for appropriate plugins in [packages_list.md](https://membrane-core.hexdocs.pm/packages_list.md)** before writing one
 - **Use `mix hex.info <plugin name>` when you need to check the newest version of a plugin**
-- **Linking children** - linked children pads accepted formats must have non-empty intersections
+- **Linking children** - linked children pads accepted formats must have non-empty intersections; when a link fails, check pad `accepted_format` compatibility first
 - **Check input and output pad definitions of elements in `deps/` (use `cat <filename> | grep def_input_pad` and `cat <filename> | grep def_output_pad`) to make sure output pad's `accepted_format` is compatible with `accepted_format` of the input pad which it is linked to.**
 - **If the `accepted_format` doesn't match, search for an element which can act as an adapter**
 
@@ -34,7 +34,7 @@ alwaysApply: false
 
 ## How to Approach Tasks
 
-- **New component** — before writing a new element, check [packages_list.md](https://membrane-core.hexdocs.pm/packages_list.md) to see if it already exists in an existing plugin; if not, identify subtype (Source/Filter/Sink/Endpoint/Bin), define pads, implement required callbacks (`handle_buffer/4` for filters/sinks, `handle_demand/5` for manual-flow sources)
+- **New component** — when no existing plugin has it (see [Start With Existing Components](#start-with-existing-components)), identify subtype (Source/Filter/Sink/Endpoint/Bin), define pads, implement required callbacks (`handle_buffer/4` for filters/sinks, `handle_demand/5` for manual-flow sources)
 - **Generating boilerplate** — use `mix membrane.gen.filter MyApp.MyFilter`, `mix membrane.gen.source`, `mix membrane.gen.sink`, `mix membrane.gen.endpoint`, `mix membrane.gen.bin`, `mix membrane.gen.pipeline` instead of writing component skeletons by hand
 - **Choosing element subtype** — prefer `Filter` for transformations (has sensible defaults for stream_format forwarding); use `Endpoint` only when output is unrelated to input (e.g. a UDP Endpoint); use `Source`/`Sink` for pure producers/consumers
 - **Flow control** — default to `:auto` on input pads and Filters' output pads; only use `:manual` when you need fine-grained backpressure control; output pads of Sources/Endpoints can't be `:auto` and need `:manual` (with `handle_demand/5`) or `:push`. Almost the only use case of `:push` are output pads of Sources/Endpoints that cannot control when they produce data, e.g. UDP Source/Endpoint.
@@ -47,7 +47,6 @@ alwaysApply: false
 - **Callback context** — every callback receives `ctx`; Pipelines and Bins have `ctx.children`, Elements and Bins have `ctx.pads`, all of them have `ctx.playback`; `handle_crash_group_down/3` also has `ctx.members`, `ctx.crash_initiator` and `ctx.crash_reason`; `handle_child_terminated/3` also has `ctx.exit_reason`, `ctx.group_name` and `ctx.crash_initiator`; see [Pipeline.CallbackContext](https://membrane-core.hexdocs.pm/Membrane.Pipeline.CallbackContext.md), [Bin.CallbackContext](https://membrane-core.hexdocs.pm/Membrane.Bin.CallbackContext.md), [Element.CallbackContext](https://membrane-core.hexdocs.pm/Membrane.Element.CallbackContext.md)
 - **Logging** — utilize `Membrane.Logger` instead of `Logger` in Membrane components; it prepends component path and name to log messages. Requires `require Membrane.Logger` in the module before calling any logging functions.
 - **Inserting debug probes** — add `child(:probe, %Membrane.Debug.Filter{handle_buffer: &IO.inspect(&1, label: :buffer)})` between any two elements to log buffers without changing pipeline logic. You can use different logging functions than `IO.inspect/2`. More info: [Membrane.Debug.Filter](https://membrane-core.hexdocs.pm/Membrane.Debug.Filter.md).
-- **Debugging** — check pad `accepted_format` compatibility
 
 ---
 
