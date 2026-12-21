@@ -66,16 +66,21 @@ alwaysApply: false
 
 ## Common Pitfalls
 
-- **Modifying code in `deps/` directory** - never do that
+- **Modifying code in `deps/` directory** - never do that; the changes are lost silently on the next dependency update
+- **Defining only some clauses of a callback** — your clauses replace the default implementation, so `handle_child_notification/4`, `handle_info/3` or `handle_parent_notification/3` crash with a `FunctionClauseError` on any other message (elements and bins from plugins do send notifications you don't expect); end them with a catch-all clause. A catch-all clause usually should log debug everything it gets, in order to catch unhandled cases and don't let them be silently skipped.
+- **`Pad.ref/2` without `require Membrane.Pad`** — `Pad.ref` is a macro; without the `require` (in tests too) compilation fails with `Pad.ref/2 is undefined or private`
 - **Sending a buffer before the stream format** — a source/filter must send `{:stream_format, {pad, format}}` before the first buffer on each output pad, or it crashes with a `Membrane.ElementError`
 - **Overriding `handle_stream_format/4` in a filter without forwarding** — the default [`handle_stream_format/4`](https://membrane-core.hexdocs.pm/Membrane.Element.WithInputPads.md) forwards the format downstream; if you override it, you must forward manually or return the `{:stream_format, ...}` action yourself
-- **Overriding `handle_end_of_stream/3` in a filter without forwarding** — the default [`handle_end_of_stream/3`](https://membrane-core.hexdocs.pm/Membrane.Element.WithInputPads.md) forwards EOS downstream; overriding without forwarding will stall the pipeline
+- **Overriding `handle_end_of_stream/3` in a filter without forwarding** — the default [`handle_end_of_stream/3`](https://membrane-core.hexdocs.pm/Membrane.Element.WithInputPads.md) forwards EOS downstream; overriding without forwarding will stall the pipeline. Remember to send end of stream on an output pad when you are sure you won't send anything more there.
 - **Using `child/2` for an already-spawned child** — `child/2` always spawns a new process; use `get_child/1` to reference an existing one; duplicating a name raises an error
 - **Linking static pads outside the spawning spec** — static pads must be linked in the same `spec` that spawns the component; a component spawned with an unlinked static pad raises a `Membrane.ParentError`
-- **Producing data before `handle_playing/2`** — pads are not ready until `:playing`; don't send buffers from `handle_setup/2`
+- **Producing data before `handle_playing/2`** — pads are not ready until `:playing`; `:buffer`, `:stream_format`, `:event`, `:end_of_stream`, `:demand` and `:redemand` actions returned earlier (from `handle_setup/2`, or from `handle_pad_added/3` and `handle_parent_notification/3` while `ctx.playback` is `:stopped`) raise a `Membrane.ActionError` (`Cannot invoke this action while component playback is stopped`)
 - **Heavy work in `handle_init/2`** — `handle_init` is synchronous and blocks the parent; move file I/O, network connections, etc. to `handle_setup/2`
 - **Returning non-spec actions from `handle_init/2`** — we recommend to return only `:spec` action from this callback.
 - **Not wiring a dynamic bin pad in `handle_pad_added/3`** — a dynamic bin pad (input or output) must be connected to an internal child within 5 seconds or a `Membrane.LinkError` is raised
+- **Linking a bin's dynamic pad again after it was unlinked** — a pad ref of a bin is used for one link only; when the peer is removed and a new one comes, the parent links it with a new pad ref (e.g. `via_out(Pad.ref(:output, make_ref()))`), and the bin wires that new pad in `handle_pad_added/3` as usual
+- **Reusing a child name or pad ref right after `remove_children`** — removal is asynchronous. The name stays taken until the child is gone from `ctx.children`, and a spec that reuses it earlier raises `Membrane.ParentError` (`Duplicated names in children specification`). `handle_child_terminated/3` is the first callback in which the child is gone, so a `spec` returned from it can already reuse the name and link the same pad ref of an element again (in tests wait for `assert_child_terminated/2`)
+- **Using `Membrane.FilterAggregator`** — never use it, it is deprecated; to group several children into one component write a `Membrane.Bin`
 
 ---
 
