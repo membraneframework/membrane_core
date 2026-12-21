@@ -11,12 +11,25 @@ alwaysApply: false
 
 ## Start With Existing Components
 
-- **When constructing Membrane Pipeline, lean towards using most powerful Membrane Components, which are [Boombox.Bin](https://boombox.hexdocs.pm/llms.txt) and [Membrane.Transcoder](https://membrane-transcoder-plugin.hexdocs.pm/llms.txt), instead of using many smaller plugins**
-- **Search for appropriate plugins in [packages_list.md](https://membrane-core.hexdocs.pm/packages_list.md)** before writing one
-- **Use `mix hex.info <plugin name>` when you need to check the newest version of a plugin**
+- **Start with Boombox when the task is to receive, convert or send media in common formats** — the `boombox` package (`{:boombox, "~> 0.3"}`) reads and writes files (MP4, MP3, WAV, AAC, Ogg, IVF, H264, H265), HLS, WebRTC/WHIP, RTP and SRT, reads RTMP and RTSP, and adds the parsers, decoders and encoders itself, so it replaces a chain of many smaller plugins ([docs](https://boombox.hexdocs.pm/llms.txt))
+  - When nothing has to happen between input and output, you need no pipeline: `Boombox.run(input: "rtmp://localhost:5432", output: "index.m3u8")`
+  - When your own elements process the stream, use `Boombox.Bin` as the source or the sink of your pipeline and write only the part in between:
+
+    ```elixir
+    child(:boombox, %Boombox.Bin{input: "input.mp4"})
+    |> via_out(:output, options: [kind: :audio])
+    |> child(:my_filter, MyFilter)
+    |> child(:sink, MySink)
+    ```
+
+    As a sink it takes `output:` and pads linked with `via_in(:input, options: [kind: :video])`. One `Boombox.Bin` is either a source or a sink, never both
+  - Boombox has few options per endpoint. Build the chain from plugins only when the task needs something Boombox can't set (e.g. the HLS segment duration)
+- **Changing the codec or raw format of a stream** — use [Membrane.Transcoder](https://membrane-transcoder-plugin.hexdocs.pm/llms.txt) (`membrane_transcoder_plugin`) instead of chaining a decoder, a converter and an encoder yourself; it transcodes only when the input differs from the requested format. Its options differ between versions, so read its moduledoc in `deps/`
+- **Search for appropriate plugins in [packages_list.md](https://membrane-core.hexdocs.pm/packages_list.md)** before writing an element. Plugins with native code (FFmpeg, MAD, FDK AAC, Lame, ...) download precompiled libraries when they compile (macOS and Linux), so they need neither a system FFmpeg nor the `ffmpeg` CLI — use them instead of writing your own resampler, parser or converter
+- **Plugin versions** — `mix hex.info <package>` shows the newest version and marks retired releases; a retired package has a successor in [packages_list.md](https://membrane-core.hexdocs.pm/packages_list.md) (e.g. `membrane_h264_plugin` → `membrane_h26x_plugin`). Add only the plugins you use directly to `mix.exs` and let Hex resolve the packages they depend on; pinning the newest version of each often ends in `Hex dependency resolution failed`
 - **Linking children** - linked children pads accepted formats must have non-empty intersections; when a link fails, check pad `accepted_format` compatibility first
-- **Check input and output pad definitions of elements in `deps/` (use `cat <filename> | grep def_input_pad` and `cat <filename> | grep def_output_pad`) to make sure output pad's `accepted_format` is compatible with `accepted_format` of the input pad which it is linked to.**
-- **If the `accepted_format` doesn't match, search for an element which can act as an adapter**
+- **Reading a plugin's API** — don't guess file paths in `deps/`, they rarely match the package or module name. Run `grep -rnE -A6 "^defmodule|def_input_pad|def_output_pad|def_options" deps/<package>/lib` to get modules, pads and options at once, then make sure the output pad's `accepted_format` is compatible with the `accepted_format` of the input pad it is linked to
+- **If the `accepted_format` doesn't match, search for an element which can act as an adapter.** Typical cases: `Membrane.File.Source` emits `%Membrane.RemoteStream{}`, and decoders and muxers usually expect a parsed stream, so put a parser in front (`Membrane.H264.Parser`, `Membrane.AAC.Parser`, `Membrane.RawAudioParser`); encoders often accept one raw format only, so put a converter in front (e.g. `Membrane.FFmpeg.SWResample.Converter` for sample rate, sample format and channels)
 
 ---
 
