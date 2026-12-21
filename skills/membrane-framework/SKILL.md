@@ -23,6 +23,9 @@ alwaysApply: false
 ## Common Pitfalls
 
 - **Modifying code in `deps/` directory** - never do that
+- **Sending a buffer before the stream format** — a source/filter must send `{:stream_format, {pad, format}}` before the first buffer on each output pad, or it crashes with a `Membrane.ElementError`
+- **Overriding `handle_stream_format/4` in a filter without forwarding** — the default [`handle_stream_format/4`](https://membrane-core.hexdocs.pm/Membrane.Element.WithInputPads.md) forwards the format downstream; if you override it, you must forward manually or return the `{:stream_format, ...}` action yourself
+- **Overriding `handle_end_of_stream/3` in a filter without forwarding** — the default [`handle_end_of_stream/3`](https://membrane-core.hexdocs.pm/Membrane.Element.WithInputPads.md) forwards EOS downstream; overriding without forwarding will stall the pipeline
 - **Using `child/2` for an already-spawned child** — `child/2` always spawns a new process; use `get_child/1` to reference an existing one; duplicating a name raises an error
 - **Linking static pads outside the spawning spec** — static pads must be linked in the same `spec` that spawns the component; a component spawned with an unlinked static pad raises a `Membrane.ParentError`
 - **Producing data before `handle_playing/2`** — pads are not ready until `:playing`; don't send buffers from `handle_setup/2`
@@ -100,11 +103,6 @@ handle_playing/2   component is ready — start producing/consuming data
 ```
 
 All components spawned in the same `:spec` action enter `:playing` together (they synchronize to the slowest setup). Elements and Bins wait for their parent before `handle_playing/2`.
-
-**Stream format and EOS rules (critical for filter authors):**
-- A source/filter **must send `{:stream_format, {pad, format}}` before the first buffer** on each output pad, or it crashes with a `Membrane.ElementError`
-- The default [`handle_stream_format/4`](https://membrane-core.hexdocs.pm/Membrane.Element.WithInputPads.md) in filters forwards the format downstream — if you override it, you must forward manually or return the `{:stream_format, ...}` action yourself
-- The default [`handle_end_of_stream/3`](https://membrane-core.hexdocs.pm/Membrane.Element.WithInputPads.md) in filters forwards EOS downstream — overriding without forwarding will stall the pipeline
 
 Full lifecycle guide: [Lifecycle of Membrane Components](https://membrane-core.hexdocs.pm/components_lifecycle.md)
 
