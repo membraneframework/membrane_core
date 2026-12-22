@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.4.0
+* oh yeah
+
 ## 1.3.7
 * Depend on `ratio_fork` instead of `ratio`, so that projects using `membrane_core` can use Decimal 3 [#1219](https://github.com/membraneframework/membrane_core/pull/1219)
 * Fix `Membrane.Connector` crashing after its only linked pad is removed [#1218](https://github.com/membraneframework/membrane_core/pull/1218)
